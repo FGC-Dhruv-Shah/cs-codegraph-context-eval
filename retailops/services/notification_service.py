@@ -25,3 +25,9 @@ class NotificationService:
             "shipment notice sent",
             extra={"customer_email": customer_email, "order_id": order_id},
         )
+
+    def send_restock_alert(self, customer_id: int, product_name: str) -> None:
+        logger.info(
+            "restock alert sent",
+            extra={"customer_id": customer_id, "product_name": product_name},
+        )
