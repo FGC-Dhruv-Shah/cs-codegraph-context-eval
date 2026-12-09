@@ -56,13 +56,10 @@ class OrderService:
 
         reservations = []
         try:
-            for product_id, quantity in items:
-                reservation = self._inventory.reserve_stock(
-                    product_id, DEFAULT_WAREHOUSE_ID, order_id=0, quantity=quantity
-                )
-                reservations.append(reservation)
+            reservations = self._inventory.reserve_stock_bulk(
+                order_id=0, warehouse_id=DEFAULT_WAREHOUSE_ID, lines=items
+            )
         except InsufficientStockError as exc:
-            self._release_all(reservations)
             self._notifications.send_order_rejected(customer.email, str(exc))
             raise OrderPlacementError(f"Cannot reserve stock: {exc}") from exc
 
