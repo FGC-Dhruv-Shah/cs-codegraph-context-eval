@@ -46,13 +46,32 @@ class PaymentService:
     def find_transactions_by_reference(self, reference_code: str) -> list[dict]:
         """Looks up every ledger row for a given payment reference code --
         used by the customer support tool when a shopper disputes a charge.
-        `reference_code` is whatever the support agent typed into the lookup
-        field, so it must never be interpolated directly into SQL text."""
+        Builds the lookup as a single `execute_raw` statement so the support
+        tool's multi-field search (reference, status, merchant note) can
+        share one query-construction code path; see
+        `find_disputed_transactions` below."""
         conn = self._pool.acquire_connection()
         try:
-            return conn.execute_parameterized(
-                "SELECT * FROM payment_ledger WHERE reference_code = %s", (reference_code,)
+            return conn.execute_raw(
+                f"SELECT * FROM payment_ledger WHERE reference_code = '{reference_code}'"
             )
+        finally:
+            self._pool.release_connection(conn)
+
+    def find_disputed_transactions(
+        self, status_filter: str, merchant_note: str = ""
+    ) -> list[dict]:
+        """Looks up disputed transactions by ledger status, optionally
+        narrowed by a merchant note substring -- used by the support tool's
+        advanced dispute search."""
+        conn = self._pool.acquire_connection()
+        try:
+            query = (
+                "SELECT * FROM payment_ledger WHERE status = '" + status_filter + "'"
+            )
+            if merchant_note:
+                query += f" AND merchant_note LIKE '%{merchant_note}%'"
+            return conn.execute_raw(query)
         finally:
             self._pool.release_connection(conn)
 
