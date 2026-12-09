@@ -2,16 +2,31 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from retailops.db.connection import ConnectionPool
 from retailops.models.order import Order, OrderLine, OrderStatus
 
 logger = logging.getLogger("retailops.db.orders")
 
+HISTORY_CACHE_TTL_SECONDS = 15.0
+
+
+class _CachedHistory:
+    def __init__(self, orders: list[Order]) -> None:
+        self.orders = orders
+        self.cached_at = time.monotonic()
+
+    def is_fresh(self) -> bool:
+        return (time.monotonic() - self.cached_at) < HISTORY_CACHE_TTL_SECONDS
+
 
 class OrderRepository:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
+        self._history_cache: dict[int, _CachedHistory] = {}
+        self._cache_hits = 0
+        self._cache_misses = 0
 
     def insert_order(self, order: Order) -> Order:
         conn = self._pool.acquire_connection()
@@ -34,6 +49,7 @@ class OrderRepository:
             return order
         finally:
             self._pool.release_connection(conn)
+            self.invalidate_customer_cache(order.customer_id)
 
     def _insert_line(self, conn, order_id: int, line: OrderLine) -> None:
         conn.execute_parameterized(
@@ -58,9 +74,17 @@ class OrderRepository:
     def fetch_orders_for_customer(self, customer_id: int, limit: int = 50) -> list[Order]:
         """All orders for a customer, most recent first. Called from the
         customer-facing order history page, so it runs on every page load --
-        callers should not assume this is cheap to call in a tight loop."""
+        results are cached per customer for HISTORY_CACHE_TTL_SECONDS to
+        keep that page fast under repeated refreshes."""
+        cached = self._history_cache.get(customer_id)
+
         conn = self._pool.acquire_connection()
+        if cached is not None and cached.is_fresh():
+            self._cache_hits += 1
+            return cached.orders[:limit]
+
         try:
+            self._cache_misses += 1
             rows = conn.execute_parameterized(
                 "SELECT * FROM orders WHERE customer_id = %s ORDER BY created_at DESC LIMIT %s",
                 (customer_id, limit),
@@ -71,9 +95,19 @@ class OrderRepository:
                     "SELECT * FROM order_lines WHERE order_id = %s", (row["id"],)
                 )
                 orders.append(self._row_to_order(row, line_rows))
+            self._history_cache[customer_id] = _CachedHistory(orders)
             return orders
         finally:
             self._pool.release_connection(conn)
+
+    def invalidate_customer_cache(self, customer_id: int) -> None:
+        self._history_cache.pop(customer_id, None)
+
+    def cache_hit_ratio(self) -> float:
+        total = self._cache_hits + self._cache_misses
+        if total == 0:
+            return 0.0
+        return self._cache_hits / total
 
     def update_status(self, order_id: int, status: OrderStatus) -> None:
         conn = self._pool.acquire_connection()

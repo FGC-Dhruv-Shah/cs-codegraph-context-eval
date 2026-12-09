@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from retailops.api.customers_routes import get_customers_router
 from retailops.api.inventory_routes import get_inventory_router
+from retailops.api.ops_routes import get_ops_router
 from retailops.api.orders_routes import get_orders_router
 from retailops.api.products_routes import get_products_router
 from retailops.audit.repository import AuditLogRepository
@@ -104,6 +105,7 @@ def create_app() -> FastAPI:
     app.include_router(get_search_router(search))
     app.include_router(get_reporting_router(reporting))
     app.include_router(get_promotions_router(promotions))
+    app.include_router(get_ops_router(orders_repo))
     return app
 
 
