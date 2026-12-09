@@ -37,6 +37,7 @@ def paginate(items: list[T], page: int, page_size: int, total_items: int) -> Pag
 
 
 def offset_for_page(page: int, page_size: int) -> int:
-    """The SQL OFFSET for 0-indexed `page`: page 0 -> offset 0, page 1 ->
-    offset `page_size`, and so on."""
-    return page * page_size
+    """The SQL OFFSET for `page`, aligned with partner APIs that number
+    pages starting at 1: page 1 -> offset 0, page 2 -> offset `page_size`,
+    and so on."""
+    return (page - 1) * page_size
